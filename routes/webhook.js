@@ -3,7 +3,52 @@ const router = express.Router();
 
 const config = require('../config');
 const store = require('../services/store');
-const { getAIReplyWithFallback, getVisionReply, isVisionCapable, getSlots } = require('../services/ai');
+const aiSvc = require('../services/ai');
+const { isVisionCapable, getSlots } = aiSvc;
+
+/* ---------- AI অনুরোধের লাইন (queue) + আবার-চেষ্টা ----------
+   একসাথে অনেক কাস্টমার মেসেজ দিলে AI-র সীমা (rate limit) ছুঁয়ে ফেলত, ফলে কারও উত্তর যেত না।
+   এখন: একসাথে সীমিত সংখ্যক অনুরোধ যায়, বাকিরা লাইনে অপেক্ষা করে; ব্যর্থ হলে বিরতি দিয়ে আবার চেষ্টা হয়।
+   Render Environment-এ বদলানো যায়: AI_CONC (একসাথে কয়টা, ডিফল্ট ৩), AI_GAP_MS (দুই অনুরোধের বিরতি, ডিফল্ট ৭০০), AI_RETRIES (ডিফল্ট 4) */
+function makeQueue(conc, gap) {
+  let active = 0, last = 0;
+  const q = [];
+  function pump() {
+    while (active < conc && q.length) {
+      const job = q.shift();
+      const wait = Math.max(0, last + gap - Date.now());
+      last = Date.now() + wait;
+      active++;
+      setTimeout(() => { Promise.resolve().then(job.fn).then(job.res, job.rej).finally(() => { active--; pump(); }); }, wait);
+    }
+  }
+  return fn => new Promise((res, rej) => { q.push({ fn, res, rej }); pump(); });
+}
+const AI_CONC = Math.max(1, Number(process.env.AI_CONC) || 3);
+const AI_GAP = process.env.AI_GAP_MS !== undefined ? Number(process.env.AI_GAP_MS) : 700;
+const AI_RETRIES = process.env.AI_RETRIES !== undefined ? Number(process.env.AI_RETRIES) : 4;
+const aiQueue = makeQueue(AI_CONC, AI_GAP);
+function queuedAI(fn, needsText) {
+  return async function () {
+    const args = arguments;
+    const delays = [2500, 5000, 9000, 15000, 20000];
+    let lastErr;
+    for (let i = 0; i <= AI_RETRIES; i++) {
+      try {
+        const r = await aiQueue(() => fn.apply(null, args));
+        if (needsText && (!r || !String(r.reply || '').trim())) throw new Error('AI খালি উত্তর দিয়েছে');
+        return r;
+      } catch (err) {
+        lastErr = err;
+        console.warn(`⏳ AI অনুরোধ ব্যর্থ (চেষ্টা ${i + 1}/${AI_RETRIES + 1}): ${err.message}`);
+        if (i < AI_RETRIES) await new Promise(r => setTimeout(r, delays[Math.min(i, delays.length - 1)]));
+      }
+    }
+    throw lastErr;
+  };
+}
+const getAIReplyWithFallback = queuedAI(aiSvc.getAIReplyWithFallback, true);
+const getVisionReply = aiSvc.getVisionReply ? queuedAI(aiSvc.getVisionReply, false) : undefined;
 const { transcribeAudio, isWhisperCapable } = require('../services/speech');
 const { getCombinedSheetContext, getProductStock, writeOrderToSheet, writeCustomerToSheet } = require('../services/sheets');
 const { sendFacebookMessage, sendFacebookImage, getFacebookProfile, downloadMedia } = require('../services/facebook');
@@ -853,10 +898,20 @@ async function processIncoming({ platform, platformId, text, name, phone, userna
     return;
   }
 
-  const { reply, imageUrl, imageId, shopProductId, order, handoff } = await getAIReplyWithFallback({
-    settings, customerMessage: text, history, sheetContext, businessInfo, ownerRules, ownerImages, stockList, shopContext, customerMemory,
-    customerName: (customer.name && customer.name !== 'অজানা কাস্টমার') ? customer.name : ''
-  });
+  let aiOut;
+  try {
+    aiOut = await getAIReplyWithFallback({
+      settings, customerMessage: text, history, sheetContext, businessInfo, ownerRules, ownerImages, stockList, shopContext, customerMemory,
+      customerName: (customer.name && customer.name !== 'অজানা কাস্টমার') ? customer.name : ''
+    });
+  } catch (err) {
+    // বহুবার চেষ্টার পরও AI সাড়া দেয়নি — কাস্টমারকে চুপ না রেখে ভদ্র বার্তা, আর মালিককে জানানো
+    console.error('AI উত্তর দিতে পারেনি (সব চেষ্টা শেষ):', err.message);
+    try { await send('আসসালামু আলাইকুম! এই মুহূর্তে অনেকে মেসেজ করছেন, তাই উত্তর দিতে একটু দেরি হচ্ছে 🙏 কিছুক্ষণের মধ্যে আমরা আপনাকে জানাচ্ছি — অনুগ্রহ করে অপেক্ষা করুন।'); } catch (e) { /* পাঠানো না গেলেও এগোই */ }
+    try { await notifyOwner({ type: 'handoff', title: '⚠️ AI উত্তর দিতে পারেনি', body: `${customer.name || platformId} (${platform}): "${String(text || '').slice(0, 80)}" — নিজে উত্তর দিন` }); } catch (e) {}
+    return;
+  }
+  const { reply, imageUrl, imageId, shopProductId, order, handoff } = aiOut;
 
   // AI আইডি না দিলেও (বা ভুল দিলেও) উত্তরে যে পণ্যের নাম আছে সার্ভার নিজে চিনে নেয়
   const resolvedIds = (order || fromButton) ? [] : await shop.resolveProducts({ reply, text, history, aiId: shopProductId });
