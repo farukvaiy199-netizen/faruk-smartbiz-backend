@@ -171,6 +171,9 @@ app.get('/media/:id', async (req, res) => {
 try { app.use(require('./routes/shopOrder')); } catch (e) { console.error('[shopOrder] লোড হয়নি, বাদ দিয়ে চলছে:', e.message); }
 try { app.use(require('./routes/chatOrder')); } catch (e) { console.error('[chatOrder] লোড হয়নি, বাদ দিয়ে চলছে:', e.message); }
 
+// টেস্ট ডেটা পরিষ্কার (লগইন লাগে) — লোড না হলেও সার্ভার চলবে
+try { app.use('/api/admin/reset-test', requireAuth, require('./routes/resetData')); } catch (e) { console.error('[resetData] লোড হয়নি:', e.message); }
+
 // বাকি সব /api রুট — বৈধ লগইন টোকেন ছাড়া কেউ ডেটা দেখতে বা কিছু পরিবর্তন করতে পারবে না
 app.use('/api', requireAuth, apiRoutes);
 
