@@ -748,6 +748,32 @@ async function handleIncomingMessage(args) {
   return runSerial(key, () => processIncoming(args));
 }
 
+/* ---------- রেডিমেড উত্তর (FAQ): মালিকের সেট করা কিওয়ার্ড মিললে AI ছাড়াই সরাসরি উত্তর ---------- */
+function faqNorm(t) {
+  return String(t || '').toLowerCase().replace(/[?？!।,.;:"'()\[\]{}\-_/\\]+/g, ' ').replace(/\s+/g, ' ').trim();
+}
+function faqMatch(text, list) {
+  if (!Array.isArray(list) || !list.length) return null;
+  const raw = String(text || '');
+  if (raw.length > 120) return null;                         // লম্বা মেসেজে AI-ই ভালো বোঝে
+  if (/(?:\d[\s-]*){10,}/.test(raw.replace(/[০-৯]/g, c => '০১২৩৪৫৬৭৮৯'.indexOf(c)))) return null; // ফোন নম্বর থাকলে অর্ডারের ধাপ — ছোঁব না
+  const t = faqNorm(raw);
+  if (!t) return null;
+  let best = null, bestLen = 0, hitIds = new Set();
+  for (const it of list) {
+    if (!it || it.on === false || !it.answer) continue;
+    const keys = String(it.keys || '').split(/[,\n|،]+/).map(faqNorm).filter(k => k.length >= 3);
+    for (const k of keys) {
+      if (t.includes(k)) {
+        hitIds.add(it.id || it.answer);
+        if (k.length > bestLen) { best = it; bestLen = k.length; }
+      }
+    }
+  }
+  if (!best || hitIds.size > 1) return null;                 // একাধিক বিষয় মিশে গেলে AI-র কাছে যাক
+  return best;
+}
+
 async function processIncoming({ platform, platformId, text, name, phone, username, email, imageBuffer, imageMime, audioBuffer, sigOk, direct, fromButton }) {
   if (await ownerChannel({ platform, platformId, text, imageBuffer, audioBuffer, sigOk })) return;
   const { settings, customer } = await ensureCustomer({ platform, platformId, name, phone, username, email });
@@ -866,6 +892,17 @@ async function processIncoming({ platform, platformId, text, name, phone, userna
   }
 
   if (!text) return;
+
+  // রেডিমেড উত্তর মিললে AI-তে না গিয়ে সরাসরি পাঠাই (টোকেন বাঁচে)
+  let faqHit = null;
+  try { faqHit = faqMatch(text, settings.faqList); } catch (err) { console.error('FAQ মেলানো ব্যর্থ:', err.message); }
+  if (faqHit) {
+    await store.appendMessage(customer.id, 'user', text);
+    await store.appendMessage(customer.id, 'assistant', faqHit.answer);
+    await send(faqHit.answer);
+    store.saveSettings({ faqSaved: (Number(settings.faqSaved) || 0) + 1 }).catch(() => {});
+    return;
+  }
 
   await store.appendMessage(customer.id, 'user', text);
 
