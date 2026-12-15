@@ -174,6 +174,9 @@ try { app.use(require('./routes/chatOrder')); } catch (e) { console.error('[chat
 // টেস্ট ডেটা পরিষ্কার (লগইন লাগে) — লোড না হলেও সার্ভার চলবে
 try { app.use('/api/admin/reset-test', requireAuth, require('./routes/resetData')); } catch (e) { console.error('[resetData] লোড হয়নি:', e.message); }
 
+// রেডিমেড উত্তর (FAQ) সেভ/লোড — লগইন লাগে
+try { app.use('/api/faq', requireAuth, require('./routes/faq')); } catch (e) { console.error('[faq] লোড হয়নি:', e.message); }
+
 // অর্ডারের তথ্য AI দিয়ে গোছানো (Firebase লগইন লাগে) — লোড না হলেও সার্ভার চলবে
 try { app.use('/ai-order', require('./routes/orderClean')); } catch (e) { console.error('[orderClean] লোড হয়নি:', e.message); }
 
