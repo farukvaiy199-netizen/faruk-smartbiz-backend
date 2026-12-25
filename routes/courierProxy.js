@@ -5,7 +5,7 @@ const axios = require('axios');
 const rateLimit = require('express-rate-limit');
 const router = express.Router();
 
-const ALLOWED = new Set(['api-hermes.pathao.com', 'courier-api-sandbox.pathao.com', 'portal.packzy.com', 'portal.steadfast.com.bd', 'api.nishchit.tech']);
+const ALLOWED = new Set(['api-hermes.pathao.com', 'courier-api-sandbox.pathao.com', 'portal.packzy.com', 'portal.steadfast.com.bd', 'api.nishchit.tech', 'api.infinireach.io']);
 const limiter = rateLimit({ windowMs: 60 * 1000, max: 40, standardHeaders: true, legacyHeaders: false, message: { error: 'একটু পরে চেষ্টা করুন' } });
 
 router.post('/', limiter, async (req, res) => {
@@ -17,7 +17,7 @@ router.post('/', limiter, async (req, res) => {
     const m = String(method || 'GET').toUpperCase();
     if (!['GET', 'POST'].includes(m)) return res.status(400).json({ error: 'মেথড অনুমোদিত নয়' });
     const h = {};
-    for (const k of ['Content-Type', 'Accept', 'Authorization', 'Api-Key', 'Secret-Key', 'Idempotency-Key']) {
+    for (const k of ['Content-Type', 'Accept', 'Authorization', 'Api-Key', 'Secret-Key', 'Idempotency-Key', 'X-API-Key']) {
       const v = headers && (headers[k] || headers[k.toLowerCase()]);
       if (v) h[k] = String(v);
     }
