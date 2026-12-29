@@ -146,6 +146,9 @@ const hasWords = s => /[\p{L}\p{N}]/u.test(String(s || ''));
 const BAD_COMMENT_WORDS = ['ভুয়া','ভুয়া','ভুয়া পেজ','প্রতারক','প্রতারণা','বাটপার','ধোঁকা','ধোকা','মিথ্যা কথা','নেবেন না','নিবেন না','কিনবেন না','কিনবেননা','এরা খারাপ','খারাপ লোক','চোর','scam','fraud','fake page','fake','batpar','protarok'];
 function badCommentReason(text) {
   const t = String(text || '').toLowerCase();
+  // "ভুয়া না", "প্রতারক না" — ভালো কথা, হাইড হবে না
+  if (/(ভুয়া|ভুয়া|প্রতারক|প্রতারণা|খারাপ|বাটপার|scam|fraud|fake)\s*(না|নয়|নয়|নন|not)/.test(t)) return '';
+  if (/(not|no)\s+(a\s+)?(scam|fraud|fake)/.test(t)) return '';
   const hit = BAD_COMMENT_WORDS.find(w => t.includes(w.toLowerCase()));
   return hit ? 'খারাপ শব্দ: ' + hit : '';
 }
