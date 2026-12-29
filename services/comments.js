@@ -126,6 +126,20 @@ intent বেছে নাও:
   };
 }
 
+
+// হাইড করা: আগে দেখে নিই Facebook-এর নিজের ফিল্টারেই হাইড হয়ে গেছে কিনা (তাহলে সেটাই সফল),
+// না হলে বডিতে is_hidden/hide পাঠিয়ে হাইড করি।
+async function hideComment(platform, commentId, token) {
+  try {
+    const f = platform === 'facebook' ? 'is_hidden,can_hide' : 'hidden';
+    const r = await axios.get(`${GRAPH}/${commentId}`, { params: { fields: f, access_token: token }, timeout: 15000 });
+    if (r.data && (r.data.is_hidden === true || r.data.hidden === true)) return 'already';
+  } catch (e) { /* পড়া না গেলে সরাসরি হাইড চেষ্টা হবে */ }
+  const body = platform === 'facebook' ? { is_hidden: true } : { hide: true };
+  await axios.post(`${GRAPH}/${commentId}`, body, { params: { access_token: token }, timeout: 15000 });
+  return 'ok';
+}
+
 const hasWords = s => /[\p{L}\p{N}]/u.test(String(s || ''));
 
 // খারাপ/ভুয়া বলা কমেন্ট — AI শ্রেণিবিন্যাসের আগেই ধরা হয়, যাতে দ্রুত হাইড হয়।
@@ -205,7 +219,7 @@ async function handleFacebookChange(entry, change) {
     send: {
       public: async msg => { await axios.post(`${GRAPH}/${v.comment_id}/comments`, null, { params: { message: msg, access_token: token }, timeout: 15000 }); },
       private: msg => fbPrivateReply(v.comment_id, token, msg),
-      hide: async () => { await axios.post(`${GRAPH}/${v.comment_id}`, null, { params: { is_hidden: true, access_token: token }, timeout: 15000 }); }
+      hide: () => hideComment('facebook', v.comment_id, token)
     }
   });
 }
@@ -224,7 +238,7 @@ async function handleInstagramChange(entry, change) {
     send: {
       public: async msg => { await axios.post(`${GRAPH}/${v.id}/replies`, null, { params: { message: msg, access_token: token }, timeout: 15000 }); },
       private: async msg => { await axios.post(`${GRAPH}/${igId}/messages`, { recipient: { comment_id: v.id }, message: { text: msg } }, { params: { access_token: token }, timeout: 15000 }); },
-      hide: async () => { await axios.post(`${GRAPH}/${v.id}`, null, { params: { hide: true, access_token: token }, timeout: 15000 }); }
+      hide: () => hideComment('instagram', v.id, token)
     }
   });
 }
@@ -293,7 +307,7 @@ async function pollFacebook() {
           send: {
             public: async msg => { await axios.post(`${GRAPH}/${c.id}/comments`, null, { params: { message: msg, access_token: token }, timeout: 15000 }); },
             private: msg => fbPrivateReply(c.id, token, msg),
-            hide: async () => { await axios.post(`${GRAPH}/${c.id}`, null, { params: { is_hidden: true, access_token: token }, timeout: 15000 }); }
+            hide: () => hideComment('facebook', c.id, token)
           }
         });
       }
