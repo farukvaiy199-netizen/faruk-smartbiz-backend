@@ -105,23 +105,24 @@ ${shopCtx}
 intent বেছে নাও:
 - "price"  : দাম/কত/প্রাইস/ডিটেইলস/কিভাবে নেব/অর্ডার করতে চাই/স্টক আছে কিনা — কিছু জানতে বা কিনতে চায়
 - "praise" : প্রশংসা, শুভেচ্ছা, সাধারণ ভালো মন্তব্য
-- "complaint": অভিযোগ, রাগ, খারাপ অভিজ্ঞতা, প্রতারণার অভিযোগ
+- "complaint": অভিযোগ, রাগ, খারাপ অভিজ্ঞতা
+- "bad"    : দোকানকে ভুয়া/প্রতারক/বাটপার বলা, "নেবেন না/কিনবেন না" বলে অন্যদের থামানো, গালি/অপমান। সাবধান: "ভুয়া না", "প্রতারক না", "খারাপ না" মানে দোকানের পক্ষে ভালো কথা — সেটা "praise", কখনো "bad" নয়। পুরো বাক্যের অর্থ বুঝে সিদ্ধান্ত নেবে, একটা শব্দ দেখেই নয়।
 - "spam"   : বিজ্ঞাপন, লিংক, অশালীন, অপ্রাসঙ্গিক
 - "other"  : বাকি সব (বন্ধুদের ট্যাগ, অস্পষ্ট ইত্যাদি)
 
 কঠোর নিয়ম:
-- publicReply: পাবলিক কমেন্টের উত্তর, ১ লাইন, বাংলায়, ভদ্র। এখানে কখনো দাম, ফোন নম্বর, লিংক বা বিস্তারিত দেবে না। "price" হলে এরকম: "ধন্যবাদ! আপনার ইনবক্সে বিস্তারিত পাঠিয়ে দিচ্ছি 📩"। "praise" হলে ছোট ধন্যবাদ। অন্যগুলোতে খালি রাখো ("")।
+- publicReply: পাবলিক কমেন্টের উত্তর, ১ লাইন, বাংলায়, ভদ্র। এখানে কখনো দাম, ফোন নম্বর, লিংক বা বিস্তারিত দেবে না। "price" হলে এরকম: "ধন্যবাদ! আপনার ইনবক্সে বিস্তারিত পাঠিয়ে দিচ্ছি 📩"। "praise" বা ভালো "other" হলে কমেন্টের বিষয় ধরে ছোট, আন্তরিক উত্তর দেবে — যেমন কেউ সাপোর্টের কথা বললে ধন্যবাদ জানিয়ে পাশে থাকতে বলবে, শুভেচ্ছা দিলে শুভেচ্ছা ফিরিয়ে দেবে। একই মুখস্থ লাইন বারবার নয়। "bad"/"spam"/"complaint" হলে খালি রাখো ("") — সেগুলো হাইড হবে, রিপ্লাই নয়।
 - privateReply: শুধু "price" হলে। ইনবক্সের বার্তা, বাংলায়, শুরুতে বলো যে উনি পণ্যটির বিষয়ে জানতে চেয়েছেন তাই বিস্তারিত দিচ্ছ। উপরের ওয়েবসাইট/মালিকের তথ্য থেকে দাম, স্টক ও কী করে অর্ডার করবেন লেখো। কোন পণ্য নিয়ে কমেন্ট তা স্পষ্ট না হলে পণ্যের নাম জিজ্ঞেস করো। তথ্যে না থাকলে বানাবে না। শেষে জিজ্ঞেস করো ওয়েবসাইট থেকে অর্ডার দেবেন নাকি এখানে চ্যাটে। ৫ লাইনের মধ্যে।
 - তথ্য বানাবে না। স্টকে নেই বা জানা নেই এমন দাবি করবে না।
 
 শুধু এই JSON-এ উত্তর দাও:
-{"intent":"price|praise|complaint|spam|other","publicReply":"","privateReply":""}
+{"intent":"price|praise|complaint|bad|spam|other","publicReply":"","privateReply":""}
 `.trim();
   const r = await getJsonReply({ settings, systemPrompt: system, userMessage: `কমেন্ট: ${clip(text, 500)}` });
-  const intent = ['price', 'praise', 'complaint', 'spam', 'other'].includes(r && r.intent) ? r.intent : 'other';
+  const intent = ['price', 'praise', 'complaint', 'bad', 'spam', 'other'].includes(r && r.intent) ? r.intent : 'other';
   return {
     intent,
-    publicReply: intent === 'price' || intent === 'praise' ? clip(r.publicReply, 300).trim() : '',
+    publicReply: intent === 'price' || intent === 'praise' || intent === 'other' ? clip(r.publicReply, 300).trim() : '',
     privateReply: intent === 'price' ? clip(r.privateReply, 1500).trim() : ''
   };
 }
@@ -163,24 +164,23 @@ async function handleComment({ platform, commentId, text, fromId, fromName, ownI
   if (!(await claim(commentId, platform))) return;
   try {
     if (await overCap()) { await finish(commentId, platform, { status: 'skipped', note: 'ঘণ্টার সীমা' }); return; }
-    const badReason = hideEnabled(settings) ? badCommentReason(text) : '';
-    if (badReason) {
-      let hidden = '', note = '';
-      try { await send.hide(); hidden = 'ok'; } catch (e) { hidden = 'fail'; note = 'হাইড হয়নি: ' + errMsg(e); }
-      await notifyOwner({ type: 'comment', title: `🙈 খারাপ কমেন্ট হাইড (${platform === 'facebook' ? 'Facebook' : 'Instagram'})`, body: `${fromName || 'কেউ'}: ${clip(text, 160)}` }).catch(() => {});
-      await finish(commentId, platform, { status: 'done', intent: 'bad', hidden, reason: badReason, fromName: clip(fromName, 80), text: clip(text, 300), note });
-      return;
+    let c;
+    try {
+      c = await classify({ settings, text, who: fromName, platform });
+    } catch (e) {
+      const badReason = hideEnabled(settings) ? badCommentReason(text) : '';
+      if (!badReason) throw e;
+      c = { intent: 'bad', publicReply: '', privateReply: '', reason: badReason + ' (AI পড়তে পারেনি)' };
     }
-    if (settings.commentAuto !== 'on') { await finish(commentId, platform, { status: 'skipped', note: 'শুধু হাইড চালু, ভালো কমেন্টে সাড়া বন্ধ', text: clip(text, 120) }); return; }
-    const c = await classify({ settings, text, who: fromName, platform });
     if (c.intent === 'price') {
       let site = '';
       try { const st = await shop.status(); site = st && st.connected ? st.site : ''; } catch (e) { /* ঠিক আছে */ }
       c.publicReply = 'ধন্যবাদ! বিষয়টি ইনবক্সে জানিয়ে দেওয়া হচ্ছে 📩 বিস্তারিত জানতে আমাদের ইনবক্সে মেসেজ দিন' + (site ? ' বা ওয়েবসাইটে ভিজিট করুন 🌐 ' + site : '।');
     }
+    if (settings.commentAuto !== 'on') { c.publicReply = ''; c.privateReply = ''; }
     let pub = '', priv = '', note = '', hidden = '', reason = '';
-    if (hideEnabled(settings) && (c.intent === 'complaint' || c.intent === 'spam')) {
-      reason = c.intent === 'spam' ? 'AI: স্প্যাম/অশালীন' : 'AI: খারাপ/অভিযোগমূলক';
+    if (hideEnabled(settings) && (c.intent === 'bad' || c.intent === 'complaint' || c.intent === 'spam')) {
+      reason = c.reason || (c.intent === 'spam' ? 'AI পড়ে: স্প্যাম/অশালীন' : 'AI পড়ে: খারাপ কমেন্ট');
       try { await send.hide(); hidden = 'ok'; } catch (e) { hidden = 'fail'; note += 'হাইড হয়নি: ' + errMsg(e) + ' '; }
       c.publicReply = ''; c.privateReply = '';
     }
@@ -371,4 +371,16 @@ async function recent(limit = 20) {
     .map(d => ({ id: d._id, platform: d.platform, intent: d.intent || '', status: d.status, pub: d.pub || '', priv: d.priv || '', hidden: d.hidden || '', reason: d.reason || '', fromName: d.fromName || '', note: d.note || '', text: d.text || '', at: d.at }));
 }
 
-module.exports = { diagnose, pollFacebook, ensureFeedSubscription, handleFacebookChange, handleInstagramChange, classify, recent };
+async function unhide(logId) {
+  const [platform, ...rest] = String(logId || '').split(':');
+  const commentId = rest.join(':');
+  if (!commentId || !['facebook', 'instagram'].includes(platform)) throw new Error('কমেন্ট চেনা যায়নি');
+  const settings = await store.getSettings();
+  if (!settings.fbToken) throw new Error('Facebook টোকেন নেই');
+  const body = platform === 'facebook' ? { is_hidden: false } : { hide: false };
+  await axios.post(`${GRAPH}/${commentId}`, body, { params: { access_token: settings.fbToken }, timeout: 15000 });
+  await finish(commentId, platform, { hidden: 'unhidden', note: 'মালিক অ্যাপ থেকে আবার দেখিয়েছেন' });
+  return { ok: true };
+}
+
+module.exports = { diagnose, pollFacebook, ensureFeedSubscription, handleFacebookChange, handleInstagramChange, classify, recent, unhide };
