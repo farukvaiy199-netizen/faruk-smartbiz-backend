@@ -516,6 +516,10 @@ router.get('/comments/diagnose', async (req, res) => {
 router.get('/comments/recent', async (req, res) => {
   res.json(await comments.recent(20));
 });
+router.post('/comments/unhide', async (req, res) => {
+  try { res.json(await comments.unhide(req.body && req.body.id)); }
+  catch (e) { res.status(400).json({ error: e.message }); }
+});
 
 router.post('/ai-rules/chat', async (req, res) => {
   const imageData = typeof req.body.imageData === 'string' ? req.body.imageData : '';
