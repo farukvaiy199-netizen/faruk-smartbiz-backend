@@ -128,22 +128,45 @@ intent বেছে নাও:
 
 const hasWords = s => /[\p{L}\p{N}]/u.test(String(s || ''));
 
+// খারাপ/ভুয়া বলা কমেন্ট — AI শ্রেণিবিন্যাসের আগেই ধরা হয়, যাতে দ্রুত হাইড হয়।
+const BAD_COMMENT_WORDS = ['ভুয়া','ভুয়া','ভুয়া পেজ','প্রতারক','প্রতারণা','বাটপার','ধোঁকা','ধোকা','মিথ্যা কথা','নেবেন না','নিবেন না','কিনবেন না','কিনবেননা','এরা খারাপ','খারাপ লোক','চোর','scam','fraud','fake page','fake','batpar','protarok'];
+function badCommentReason(text) {
+  const t = String(text || '').toLowerCase();
+  const hit = BAD_COMMENT_WORDS.find(w => t.includes(w.toLowerCase()));
+  return hit ? 'খারাপ শব্দ: ' + hit : '';
+}
+const hideEnabled = settings => settings.commentHideAuto !== 'off'; // ডিফল্ট চালু, অ্যাপ থেকে বন্ধ করা যায়
+
 async function handleComment({ platform, commentId, text, fromId, fromName, ownId, send }) {
   const settings = await store.getSettings();
-  if (settings.commentAuto !== 'on') return;
+  if (settings.commentAuto !== 'on' && !hideEnabled(settings)) return;
   if (!settings.fbToken || !commentId) return;
   if (!hasWords(text)) return; // শুধু ইমোজি/ফাঁকা — সাড়া দরকার নেই
   if (fromId && ownId && String(fromId) === String(ownId)) return; // নিজের কমেন্ট
   if (!(await claim(commentId, platform))) return;
   try {
     if (await overCap()) { await finish(commentId, platform, { status: 'skipped', note: 'ঘণ্টার সীমা' }); return; }
+    const badReason = hideEnabled(settings) ? badCommentReason(text) : '';
+    if (badReason) {
+      let hidden = '', note = '';
+      try { await send.hide(); hidden = 'ok'; } catch (e) { hidden = 'fail'; note = 'হাইড হয়নি: ' + errMsg(e); }
+      await notifyOwner({ type: 'comment', title: `🙈 খারাপ কমেন্ট হাইড (${platform === 'facebook' ? 'Facebook' : 'Instagram'})`, body: `${fromName || 'কেউ'}: ${clip(text, 160)}` }).catch(() => {});
+      await finish(commentId, platform, { status: 'done', intent: 'bad', hidden, reason: badReason, fromName: clip(fromName, 80), text: clip(text, 300), note });
+      return;
+    }
+    if (settings.commentAuto !== 'on') { await finish(commentId, platform, { status: 'skipped', note: 'শুধু হাইড চালু, ভালো কমেন্টে সাড়া বন্ধ', text: clip(text, 120) }); return; }
     const c = await classify({ settings, text, who: fromName, platform });
     if (c.intent === 'price') {
       let site = '';
       try { const st = await shop.status(); site = st && st.connected ? st.site : ''; } catch (e) { /* ঠিক আছে */ }
       c.publicReply = 'ধন্যবাদ! বিষয়টি ইনবক্সে জানিয়ে দেওয়া হচ্ছে 📩 বিস্তারিত জানতে আমাদের ইনবক্সে মেসেজ দিন' + (site ? ' বা ওয়েবসাইটে ভিজিট করুন 🌐 ' + site : '।');
     }
-    let pub = '', priv = '', note = '';
+    let pub = '', priv = '', note = '', hidden = '', reason = '';
+    if (hideEnabled(settings) && (c.intent === 'complaint' || c.intent === 'spam')) {
+      reason = c.intent === 'spam' ? 'AI: স্প্যাম/অশালীন' : 'AI: খারাপ/অভিযোগমূলক';
+      try { await send.hide(); hidden = 'ok'; } catch (e) { hidden = 'fail'; note += 'হাইড হয়নি: ' + errMsg(e) + ' '; }
+      c.publicReply = ''; c.privateReply = '';
+    }
     if (c.publicReply) {
       try { await send.public(c.publicReply); pub = 'ok'; } catch (e) { pub = 'fail'; note += 'পাবলিক: ' + errMsg(e) + ' '; }
     }
@@ -161,7 +184,7 @@ async function handleComment({ platform, commentId, text, fromId, fromName, ownI
         await store.appendMessage(cust.id, 'assistant', c.privateReply);
       } catch (e) { /* ঠিক আছে */ }
     }
-    await finish(commentId, platform, { status: 'done', intent: c.intent, pub, priv, note: note.trim(), text: clip(text, 120) });
+    await finish(commentId, platform, { status: 'done', intent: c.intent, pub, priv, hidden, reason, fromName: clip(fromName, 80), note: note.trim(), text: clip(text, 300) });
   } catch (err) {
     console.error('কমেন্ট প্রসেস ব্যর্থ:', errMsg(err));
     await finish(commentId, platform, { status: 'error', note: errMsg(err) }).catch(() => {});
@@ -181,7 +204,8 @@ async function handleFacebookChange(entry, change) {
     platform: 'facebook', commentId: v.comment_id, text: v.message, fromId: v.from && v.from.id, fromName: v.from && v.from.name, ownId: pageId,
     send: {
       public: async msg => { await axios.post(`${GRAPH}/${v.comment_id}/comments`, null, { params: { message: msg, access_token: token }, timeout: 15000 }); },
-      private: msg => fbPrivateReply(v.comment_id, token, msg)
+      private: msg => fbPrivateReply(v.comment_id, token, msg),
+      hide: async () => { await axios.post(`${GRAPH}/${v.comment_id}`, null, { params: { is_hidden: true, access_token: token }, timeout: 15000 }); }
     }
   });
 }
@@ -199,7 +223,8 @@ async function handleInstagramChange(entry, change) {
     platform: 'instagram', commentId: v.id, text: v.text, fromId: v.from && v.from.id, fromName: v.from && v.from.username, ownId: igId,
     send: {
       public: async msg => { await axios.post(`${GRAPH}/${v.id}/replies`, null, { params: { message: msg, access_token: token }, timeout: 15000 }); },
-      private: async msg => { await axios.post(`${GRAPH}/${igId}/messages`, { recipient: { comment_id: v.id }, message: { text: msg } }, { params: { access_token: token }, timeout: 15000 }); }
+      private: async msg => { await axios.post(`${GRAPH}/${igId}/messages`, { recipient: { comment_id: v.id }, message: { text: msg } }, { params: { access_token: token }, timeout: 15000 }); },
+      hide: async () => { await axios.post(`${GRAPH}/${v.id}`, null, { params: { hide: true, access_token: token }, timeout: 15000 }); }
     }
   });
 }
@@ -236,7 +261,7 @@ async function pollFacebook() {
   let handled = 0;
   try {
     const settings = await store.getSettings();
-    if (settings.commentAuto !== 'on' || !settings.fbToken) return 0;
+    if ((settings.commentAuto !== 'on' && !hideEnabled(settings)) || !settings.fbToken) return 0;
     try { await ensurePageToken(settings); } catch (e) { /* ঠিক আছে */ }
     const token = (await store.getSettings()).fbToken;
     const db = await store.getDb();
@@ -267,7 +292,8 @@ async function pollFacebook() {
           platform: 'facebook', commentId: c.id, text: c.message, fromId: c.from && c.from.id, fromName: c.from && c.from.name, ownId: pageId,
           send: {
             public: async msg => { await axios.post(`${GRAPH}/${c.id}/comments`, null, { params: { message: msg, access_token: token }, timeout: 15000 }); },
-            private: msg => fbPrivateReply(c.id, token, msg)
+            private: msg => fbPrivateReply(c.id, token, msg),
+            hide: async () => { await axios.post(`${GRAPH}/${c.id}`, null, { params: { is_hidden: true, access_token: token }, timeout: 15000 }); }
           }
         });
       }
@@ -292,6 +318,7 @@ async function diagnose() {
   } catch (e) { add(false, e.message); return out; }
   add(true, `টোকেন সংরক্ষিত আছে (দৈর্ঘ্য ${token.length} অক্ষর${token.startsWith('EAA') ? '' : ' — কিন্তু EAA দিয়ে শুরু হয়নি, ভুল জিনিস পেস্ট হতে পারে'})`);
   add(settings.commentAuto === 'on', settings.commentAuto === 'on' ? 'কমেন্ট অটো-রিপ্লাই চালু আছে' : 'কমেন্ট অটো-রিপ্লাই বন্ধ — টিক দিয়ে সংরক্ষণ করুন');
+  add(hideEnabled(settings), hideEnabled(settings) ? 'খারাপ কমেন্ট অটো-হাইড চালু আছে' : 'খারাপ কমেন্ট অটো-হাইড বন্ধ আছে');
   let page = null;
   try {
     const r = await axios.get(`${GRAPH}/me`, { params: { fields: 'id,name', access_token: token }, timeout: 15000 });
@@ -324,7 +351,7 @@ async function diagnose() {
 async function recent(limit = 20) {
   const col = await logCol();
   return (await col.find({ status: { $in: ['done', 'error', 'skipped'] } }).sort({ at: -1 }).limit(limit).toArray())
-    .map(d => ({ id: d._id, platform: d.platform, intent: d.intent || '', status: d.status, pub: d.pub || '', priv: d.priv || '', note: d.note || '', text: d.text || '', at: d.at }));
+    .map(d => ({ id: d._id, platform: d.platform, intent: d.intent || '', status: d.status, pub: d.pub || '', priv: d.priv || '', hidden: d.hidden || '', reason: d.reason || '', fromName: d.fromName || '', note: d.note || '', text: d.text || '', at: d.at }));
 }
 
 module.exports = { diagnose, pollFacebook, ensureFeedSubscription, handleFacebookChange, handleInstagramChange, classify, recent };

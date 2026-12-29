@@ -71,7 +71,7 @@ async function setOwner({ waNumber, pin }) {
 async function getPublicOwnerCfg() {
   const o = await getOwnerCfg();
   const s = await store.getSettings();
-  return { waNumber: o.waNumber, pinSet: !!o.pinHash, linkedCount: (o.linked || []).length, commentAuto: s.commentAuto === 'on' ? 'on' : 'off' };
+  return { waNumber: o.waNumber, pinSet: !!o.pinHash, linkedCount: (o.linked || []).length, commentAuto: s.commentAuto === 'on' ? 'on' : 'off', commentHideAuto: s.commentHideAuto === 'off' ? 'off' : 'on' };
 }
 
 async function isOwner({ platform, platformId }) {
