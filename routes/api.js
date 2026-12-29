@@ -493,10 +493,11 @@ router.post('/assistant/owner', async (req, res) => {
     const out = await assistant.setOwner({ waNumber: b.waNumber, pin: b.pin ? String(b.pin) : '' });
     let subNote = '';
     if (b.commentAuto === 'on' || b.commentAuto === 'off') await store.saveSettings({ commentAuto: b.commentAuto });
-    if (b.commentAuto === 'on') {
+    if (b.commentHideAuto === 'on' || b.commentHideAuto === 'off') await store.saveSettings({ commentHideAuto: b.commentHideAuto });
+    if (b.commentAuto === 'on' || b.commentHideAuto === 'on') {
       try { await comments.ensureFeedSubscription(); } catch (e) { subNote = 'কমেন্ট সাবস্ক্রিপশন হয়নি: ' + e.message; }
     }
-    res.json({ ...out, commentAuto: b.commentAuto === 'on' || b.commentAuto === 'off' ? b.commentAuto : out.commentAuto, subNote });
+    res.json({ ...out, commentAuto: b.commentAuto === 'on' || b.commentAuto === 'off' ? b.commentAuto : out.commentAuto, commentHideAuto: b.commentHideAuto === 'on' || b.commentHideAuto === 'off' ? b.commentHideAuto : out.commentHideAuto, subNote });
   } catch (err) { res.status(400).json({ error: err.message }); }
 });
 router.post('/assistant/chat', async (req, res) => {
@@ -892,7 +893,7 @@ router.get('/settings', async (req, res) => {
     aiBaseUrl: s.aiBaseUrl, aiBaseUrl2: s.aiBaseUrl2, aiBaseUrl3: s.aiBaseUrl3,
     ...Object.fromEntries([4, 5, 6, 7, 8].flatMap(n => [['aiProvider' + n, s['aiProvider' + n]], ['aiModel' + n, s['aiModel' + n]], ['aiBaseUrl' + n, s['aiBaseUrl' + n]]])),
     postNotes: s.postNotes,
-    commentAuto: s.commentAuto === 'on' ? 'on' : 'off',
+    commentAuto: s.commentAuto === 'on' ? 'on' : 'off', commentHideAuto: s.commentHideAuto === 'off' ? 'off' : 'on',
     igUserId: s.igUserId, igUsername: s.igUsername,
     tgBotUsername: s.tgBotUsername || '', tgChannelTitle: s.tgChannelTitle || '', tgAutoPost: s.tgAutoPost !== false,
     aiAutoReply: s.aiAutoReply,
