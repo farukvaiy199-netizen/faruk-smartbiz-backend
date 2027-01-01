@@ -526,7 +526,7 @@ router.post('/tiktok/:key', async (req, res) => {
     if (s.tkMsgBusinessId && String(m.userId) === String(s.tkMsgBusinessId)) return; // নিজের পাঠানো মেসেজ
     await tiktok.rememberConv(m.userId, m.conversationId);
     let imageBuffer;
-    if (m.imageUrl && !m.text) imageBuffer = await require('axios').get(m.imageUrl, { responseType: 'arraybuffer', timeout: 15000, maxContentLength: 8e6 }).then(r => Buffer.from(r.data)).catch(() => undefined);
+    if (m.imageUrl) imageBuffer = await require('axios').get(m.imageUrl, { responseType: 'arraybuffer', timeout: 15000, maxContentLength: 8e6 }).then(r => Buffer.from(r.data)).catch(() => undefined);
     if (!m.text && !imageBuffer) return;
     await handleIncomingMessage({ platform: 'tiktok', platformId: String(m.userId), text: m.text, name: m.name, username: m.username, imageBuffer, imageMime: 'image/jpeg', sigOk: false });
   } catch (err) {
@@ -854,7 +854,7 @@ async function processIncoming({ platform, platformId, text, name, phone, userna
     } catch (err) { console.error('পেমেন্টের স্ক্রিনশট রাখা যায়নি:', err.message); }
   }
 
-  if (imageBuffer && !text) {
+  if (imageBuffer) {
 
     const visionKey = pickCapableKey(settings, isVisionCapable);
     if (!visionKey) {
