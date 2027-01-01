@@ -1,5 +1,5 @@
 const axios = require('axios');
-const store = require('./store');
+const store = require('./store'); const path = require('path'); const { loadCatalogue, buildPrompt } = require('../photoMatch'); let _photoPrompt=''; function photoPrompt(){ if(_photoPrompt) return _photoPrompt; try{ _photoPrompt=buildPrompt(loadCatalogue(path.join(__dirname,'..'))); }catch(e){ console.error('photoMatch catalogue load failed', e.message); _photoPrompt='Match the customer photo to the catalogue by exact design and colour; never invent a price; if unsure offer two options and ask size/colour.'; } return _photoPrompt; }
 
 // প্রতিটা সফল AI কলের টোকেন ও অনুরোধ সংখ্যা গুনে রাখি, আর কোটা/অথ এরর হলে সেটাও মনে রাখি —
 // ড্যাশবোর্ডের "AI" ট্যাবে এগুলো দেখানো হয়
@@ -369,11 +369,11 @@ async function getVisionReply(args) {
   const base = args.provider === 'gemini' ? MODELS.gemini : (args.provider === 'openrouter' ? MODELS.openrouter : MODELS.openai);
   return heal(args.provider, args.apiKey, '', base, m => visionCall({ ...args, _model: m }));
 }
-async function visionCall({ apiKey, provider, imageBase64, mimeType, sheetContext = '', businessInfo = '', _model }) {
+async function visionCall({ apiKey, provider, imageBase64, mimeType, sheetContext = '', businessInfo = '', _model, userText = '' }) {
   const visionPrompt = `
 তুমি "Faruk's SmartBiz" দোকানের সহকারী। কাস্টমার একটা প্রোডাক্টের ছবি পাঠিয়েছে।
 ${businessInfo ? 'দোকানের তথ্য:\n' + businessInfo : ''}
-${sheetContext || 'দোকানের কোনো প্রোডাক্ট শিট সংযুক্ত নেই।'}
+${sheetContext} ${photoPrompt()} ${userText ? 'Customer caption: ' + userText : ''}
 
 ছবিটা ভালোভাবে দেখো। প্রথমে নিজে বোঝো ছবিতে কী পণ্য আছে (যেমন: বোতলে মধু, শাড়ি, জুতা)।
 তারপর উপরের তালিকার সবচেয়ে কাছের প্রোডাক্ট বের করো:
