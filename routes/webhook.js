@@ -869,7 +869,7 @@ async function processIncoming({ platform, platformId, text, name, phone, userna
       const vr = await getVisionReply({
         apiKey: visionKey.apiKey, provider: visionKey.provider,
         imageBase64: imageBuffer.toString('base64'), mimeType: imageMime || 'image/jpeg',
-        sheetContext, businessInfo
+        sheetContext, businessInfo, userText: text
       });
       const reply = vr.reply;
       // ছবিতে কী দেখা গেছে সেটা কথোপকথনে লিখে রাখি — পরের মেসেজে AI এটা ধরে কথা বলবে
@@ -938,7 +938,7 @@ async function processIncoming({ platform, platformId, text, name, phone, userna
   let aiOut;
   try {
     aiOut = await getAIReplyWithFallback({
-      settings, customerMessage: text, history, sheetContext, businessInfo, ownerRules, ownerImages, stockList, shopContext, customerMemory,
+      settings, customerMessage: text, history, sheetContext, businessInfo, userText: text, ownerRules, ownerImages, stockList, shopContext, customerMemory,
       customerName: (customer.name && customer.name !== 'অজানা কাস্টমার') ? customer.name : ''
     });
   } catch (err) {
@@ -1328,7 +1328,7 @@ router.post('/ai-reply', async (req, res) => {
     const stockList = (await store.getStockList()).map(e => ({ name: e.name, qty: e.qty }));
     const shopContext = await shop.getAiContext(message);
     const { reply, handoff } = await getAIReplyWithFallback({
-      settings, customerMessage: message, history, sheetContext, businessInfo, ownerRules, stockList, shopContext
+      settings, customerMessage: message, history, sheetContext, businessInfo, userText: text, ownerRules, stockList, shopContext
     });
     if (handoff) {
       await notifyOwner({
